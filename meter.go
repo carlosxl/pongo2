@@ -85,11 +85,12 @@ func (m *meteredWriter) WriteString(s string) (int, error) {
 	return io.WriteString(m.w, s)
 }
 
-// blockBuffer is the buffer a block tag (spaceless, filter, ifchanged) renders
-// its body into before writing the result. Under a meter the body's writes are
-// charged as output as they happen, so a body cannot grow past the limit
-// before the block ends; the block's own write to the outer writer is charged
-// again, which only tightens the limit. Without a meter it is a plain buffer.
+// blockBuffer is the buffer a block tag (spaceless, filter, ifchanged), a
+// macro or a block's super renders its body into before writing or returning
+// the result. Under a meter the body's writes are charged as output as they
+// happen, so a body cannot grow past the limit before the block ends; the
+// result's own write to the outer writer is charged again, which only
+// tightens the limit. Without a meter it is a plain buffer.
 func (ctx *ExecutionContext) blockBuffer() (*bytes.Buffer, TemplateWriter) {
 	buf := bytes.NewBuffer(make([]byte, 0, 1024)) // 1 KiB
 	if ctx.Meter == nil {

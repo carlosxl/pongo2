@@ -5,6 +5,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/carlosxl/pongo2/v6"
 )
@@ -265,5 +266,35 @@ func TestMeterChargesAGrowingFilterAboutWhatItBuilds(t *testing.T) {
 		if meter.values < len(want) || meter.values > 2*len(want) {
 			t.Fatalf("%s: charged %d for %d bytes", tpl, meter.values, len(want))
 		}
+	}
+}
+
+// A macro's body and a block's super render into their own buffer before
+// the result is printed; under a meter that buffer is charged as output as
+// it fills, so a loop inside stops at the output limit.
+func TestMeterStopsOutputInsideAMacroOrBlockSuper(t *testing.T) {
+	set := pongo2.NewSet("meter", pongo2.NewFSLoader(fstest.MapFS{
+		"base.html":  {Data: []byte(`{% block b %}{% for i in items %}0123456789{% endfor %}{% endblock %}`)},
+		"child.html": {Data: []byte(`{% extends "base.html" %}{% block b %}{{ block.Super }}{% endblock %}`)},
+		"macro.html": {Data: []byte(`{% macro m() %}{% for i in items %}0123456789{% endfor %}{% endmacro %}{{ m() }}`)},
+	}))
+	for _, name := range []string{"macro.html", "child.html"} {
+		t.Run(name, func(t *testing.T) {
+			template, err := set.FromFile(name)
+			if err != nil {
+				t.Fatalf("parse: %v", err)
+			}
+			meter := &recordingMeter{maxOutputBytes: 1000}
+			// Unmetered, the body would build 10,000,000 bytes.
+			items := make([]int, 1000000)
+			var out strings.Builder
+			err = template.ExecuteWriterUnbufferedMetered(pongo2.Context{"items": items}, &out, meter)
+			if err == nil || !strings.Contains(err.Error(), errStop.Error()) {
+				t.Fatalf("want the meter's stop, got %v", err)
+			}
+			if meter.iterations > 200 {
+				t.Fatalf("the loop ran %d iterations past a 1000-byte output limit; it must stop as it crosses it", meter.iterations)
+			}
+		})
 	}
 }

@@ -1,7 +1,6 @@
 package pongo2
 
 import (
-	"bytes"
 	"fmt"
 )
 
@@ -71,9 +70,12 @@ func (node *tagMacroNode) call(ctx *ExecutionContext, args ...*Value) (*Value, e
 		macroCtx.Private[node.argsOrder[idx]] = argValue.Interface()
 	}
 
-	var b bytes.Buffer
-	err := node.wrapper.Execute(macroCtx, &b)
+	b, body := macroCtx.blockBuffer()
+	err := node.wrapper.Execute(macroCtx, body)
 	if err != nil {
+		return AsSafeValue(""), err.updateFromTokenIfNeeded(ctx.template, node.position)
+	}
+	if err := macroCtx.blockRefused(body); err != nil {
 		return AsSafeValue(""), err.updateFromTokenIfNeeded(ctx.template, node.position)
 	}
 
