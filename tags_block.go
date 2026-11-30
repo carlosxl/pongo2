@@ -1,7 +1,6 @@
 package pongo2
 
 import (
-	"bytes"
 	"fmt"
 )
 
@@ -70,9 +69,12 @@ func (t tagBlockInformation) Super() (*Value, error) {
 	}
 
 	blockWrapper := t.wrappers[lenWrappers-1]
-	buf := bytes.NewBufferString("")
-	err := blockWrapper.Execute(superCtx, &templateWriter{buf})
+	buf, body := superCtx.blockBuffer()
+	err := blockWrapper.Execute(superCtx, body)
 	if err != nil {
+		return AsSafeValue(""), err
+	}
+	if err := superCtx.blockRefused(body); err != nil {
 		return AsSafeValue(""), err
 	}
 	return AsSafeValue(buf.String()), nil
