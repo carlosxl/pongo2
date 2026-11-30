@@ -154,14 +154,24 @@ func estimateReflectSize(rv reflect.Value, depth int) int {
 	if !rv.IsValid() {
 		return 0
 	}
-	if rv.Kind() == reflect.Interface || rv.Kind() == reflect.Ptr {
+	// An interface may hold a pointer (an any holding a *Value): look
+	// through both.
+	if rv.Kind() == reflect.Interface {
+		if rv.IsNil() {
+			return 0
+		}
+		rv = rv.Elem()
+	}
+	if rv.Kind() == reflect.Ptr {
 		if rv.IsNil() {
 			return 0
 		}
 		rv = rv.Elem()
 	}
 	if rv.Type() == reflect.TypeOf(Value{}) {
-		return estimateReflectSize(rv.Addr().Interface().(*Value).getResolvedValue(), depth)
+		// A Value held by value, e.g. in a map, is not addressable: copy it.
+		v := rv.Interface().(Value)
+		return estimateReflectSize(v.getResolvedValue(), depth)
 	}
 	switch rv.Kind() {
 	case reflect.String:
