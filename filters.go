@@ -93,26 +93,43 @@ func (fc *filterCall) Execute(v *Value, ctx *ExecutionContext) (*Value, *Error) 
 		param = AsValue(nil)
 	}
 
-	charged := false
-	if ctx.Meter != nil {
-		if size, ok := estimateFilterResult(fc.name, v, param); ok {
-			if err := ctx.chargeValue(size, fc.token); err != nil {
-				return nil, err
-			}
-			charged = true
-		}
+	charged, err := ctx.chargeFilterBefore(fc.name, v, param, fc.token)
+	if err != nil {
+		return nil, err
 	}
 
 	filteredValue, err := fc.filterFunc(v, param)
 	if err != nil {
 		return nil, err.updateFromTokenIfNeeded(ctx.template, fc.token)
 	}
-	if ctx.Meter != nil && !charged {
-		if err := ctx.chargeValue(EstimateSize(filteredValue), fc.token); err != nil {
-			return nil, err
-		}
+	if err := ctx.chargeFilterAfter(charged, filteredValue, fc.token); err != nil {
+		return nil, err
 	}
 	return filteredValue, nil
+}
+
+// chargeFilterBefore charges ctx's meter, if any, for the value filter name
+// is about to build from in and param, when its size follows from them (see
+// estimateFilterResult). It reports whether it charged, so that
+// chargeFilterAfter does not charge the value again.
+func (ctx *ExecutionContext) chargeFilterBefore(name string, in, param *Value, token *Token) (bool, *Error) {
+	if ctx.Meter == nil {
+		return false, nil
+	}
+	size, ok := estimateFilterResult(name, in, param)
+	if !ok {
+		return false, nil
+	}
+	return true, ctx.chargeValue(size, token)
+}
+
+// chargeFilterAfter charges ctx's meter, if any, for the value a filter
+// returned, unless chargeFilterBefore charged it already.
+func (ctx *ExecutionContext) chargeFilterAfter(charged bool, out *Value, token *Token) *Error {
+	if ctx.Meter == nil || charged {
+		return nil
+	}
+	return ctx.chargeValue(EstimateSize(out), token)
 }
 
 // estimateFilterResult is the size of the value a filter is about to build,

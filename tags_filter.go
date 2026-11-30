@@ -34,9 +34,16 @@ func (node *tagFilterNode) Execute(ctx *ExecutionContext, writer TemplateWriter)
 		} else {
 			param = AsValue(nil)
 		}
+		charged, err := ctx.chargeFilterBefore(call.name, value, param, node.position)
+		if err != nil {
+			return err
+		}
 		value, err = ApplyFilter(call.name, value, param)
 		if err != nil {
 			return ctx.Error(err.Error(), node.position)
+		}
+		if err := ctx.chargeFilterAfter(charged, value, node.position); err != nil {
+			return err
 		}
 	}
 

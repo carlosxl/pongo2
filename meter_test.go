@@ -408,3 +408,28 @@ func TestMeterSizesAValueTheContextHoldsInAMap(t *testing.T) {
 		t.Fatalf("charged %d, want 4", meter.values)
 	}
 }
+
+// The filter tag applies its filters to its body as the filter expression
+// does, so they are charged the same way: a growing one before it builds.
+func TestMeterChargesTheFilterTagsFilters(t *testing.T) {
+	meter := &recordingMeter{maxValueBytes: 20000}
+	var err error
+	allocated := allocatedBy(func() {
+		_, err = execMetered(t, `{% with s="x"|ljust:5000 %}{% filter join:s %}{{ s }}{% endfilter %}{% endwith %}`, nil, meter)
+	})
+	if err == nil || !errors.Is(err, errStop) {
+		t.Fatalf("want the meter's stop, got %v", err)
+	}
+	if allocated > 4<<20 {
+		t.Fatalf("allocated %d bytes before the meter refused the value", allocated)
+	}
+
+	meter = &recordingMeter{}
+	out, err := execMetered(t, `{% filter upper %}abc{% endfilter %}`, nil, meter)
+	if err != nil || out != "ABC" {
+		t.Fatalf("got %q, %v", out, err)
+	}
+	if meter.values != 3 {
+		t.Fatalf("charged %d, want 3", meter.values)
+	}
+}
