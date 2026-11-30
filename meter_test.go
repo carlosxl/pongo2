@@ -374,3 +374,37 @@ func TestMeterRefusalOnTheVariablePathIsTheMetersError(t *testing.T) {
 		})
 	}
 }
+
+// EstimateSize sizes a pongo2.Value however the caller's data holds it: by
+// value in a map (not addressable), or through an interface holding a
+// pointer to it.
+func TestEstimateSizeOfAValueTheDataHolds(t *testing.T) {
+	for name, tc := range map[string]struct {
+		data any
+		want int
+	}{
+		"in a map":                     {map[string]pongo2.Value{"a": *pongo2.AsValue("xyz")}, 1 + 3},
+		"in a slice":                   {[]pongo2.Value{*pongo2.AsValue("xyz")}, 3},
+		"pointed to from an interface": {[]any{pongo2.AsValue("abcd")}, 4},
+		"pointed to":                   {[]*pongo2.Value{pongo2.AsValue("abcd")}, 4},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := pongo2.EstimateSize(pongo2.AsValue(tc.data)); got != tc.want {
+				t.Fatalf("EstimateSize = %d, want %d", got, tc.want)
+			}
+		})
+	}
+}
+
+// A metered execution sizes the same data without panicking.
+func TestMeterSizesAValueTheContextHoldsInAMap(t *testing.T) {
+	meter := &recordingMeter{}
+	ctx := pongo2.Context{"fields": func() map[string]pongo2.Value { return map[string]pongo2.Value{"a": *pongo2.AsValue("xyz")} }}
+	out, err := execMetered(t, `{% if fields() %}ok{% endif %}`, ctx, meter)
+	if err != nil || out != "ok" {
+		t.Fatalf("got %q, %v", out, err)
+	}
+	if meter.values != 4 {
+		t.Fatalf("charged %d, want 4", meter.values)
+	}
+}
