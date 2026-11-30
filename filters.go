@@ -2,6 +2,8 @@ package pongo2
 
 import (
 	"fmt"
+	"strings"
+	"unicode/utf8"
 )
 
 // FilterFunction is the type filter functions must fulfil
@@ -130,9 +132,80 @@ func estimateFilterResult(name string, in, param *Value) (int, bool) {
 			return len(in.String()) + len(param.String()), true
 		}
 		return 0, false
+	case "join":
+		// The separator is repeated once between every two items (runes of
+		// a string), so the result can grow with the square of the input.
+		if !in.CanSlice() {
+			return 0, false
+		}
+		sep := len(param.String())
+		if in.IsString() {
+			s := in.String()
+			return len(s) + max(utf8.RuneCountInString(s)-1, 0)*sep, true
+		}
+		return EstimateSize(in) + max(in.Len()-1, 0)*sep, true
+	case "stringformat":
+		return estimateStringformat(param.String(), in), true
 	default:
 		return 0, false
 	}
+}
+
+// maxFormatWidth is the largest width or precision fmt accepts; it prints
+// a short error in place of a verb that asks for more.
+const maxFormatWidth = 1000000
+
+// estimateStringformat bounds what fmt.Sprintf(format, arg) builds: the
+// format's literal bytes and, for each verb, the argument's length plus the
+// verb's width and precision. A verb can name the argument again
+// ("%10[1]d"), so the argument is counted once per verb.
+func estimateStringformat(format string, arg *Value) int {
+	argLen := len(arg.String())
+	size := 0
+	for i := 0; i < len(format); i++ {
+		if format[i] != '%' {
+			size++
+			continue
+		}
+		verb := argLen
+		inIndex := false
+	scan:
+		for i++; i < len(format); i++ {
+			switch c := format[i]; {
+			case c == '[':
+				inIndex = true
+			case c == ']':
+				inIndex = false
+			case c >= '0' && c <= '9':
+				n := 0
+				for ; i < len(format) && format[i] >= '0' && format[i] <= '9'; i++ {
+					if n <= maxFormatWidth {
+						n = n*10 + int(format[i]-'0')
+					}
+				}
+				i--
+				if !inIndex {
+					// A number outside brackets is a width or a precision.
+					verb += min(n, maxFormatWidth)
+				}
+			case c == '*':
+				n := arg.Integer()
+				if n < 0 {
+					n = -n
+				}
+				verb += min(n, maxFormatWidth)
+			case strings.IndexByte("+-# .", c) >= 0:
+				// A flag or the precision's dot.
+			case c == '%':
+				verb = 1
+				break scan
+			default:
+				break scan
+			}
+		}
+		size += verb
+	}
+	return size
 }
 
 // Filter = IDENT | IDENT ":" FilterArg | IDENT "|" Filter

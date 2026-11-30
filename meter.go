@@ -18,7 +18,8 @@ type Meter interface {
 	// ChargeValue is called with the estimated size in bytes of a value a
 	// filter, the + operator or a function call is about to build or has
 	// returned. Filters whose result size follows from their arguments
-	// (center, ljust, rjust, add) are charged before they run.
+	// (center, ljust, rjust, add, join, stringformat) are charged before
+	// they run.
 	ChargeValue(bytes int) error
 	// ChargeOutput is called before bytes are written to the output.
 	ChargeOutput(bytes int) error

@@ -2,6 +2,7 @@ package pongo2_test
 
 import (
 	"errors"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -203,5 +204,66 @@ func TestMeterIterationRefusalIsReportedAtTheLoopsLine(t *testing.T) {
 	}
 	if !errors.Is(perr.OrigError, errStop) {
 		t.Fatalf("want the meter's stop as the cause, got %v", perr.OrigError)
+	}
+}
+
+// allocatedBy is the number of bytes f allocates on the heap.
+func allocatedBy(f func()) uint64 {
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	f()
+	runtime.ReadMemStats(&after)
+	return after.TotalAlloc - before.TotalAlloc
+}
+
+// A filter whose result can grow far past its input (join repeats its
+// separator once per item; stringformat pads every verb to its width) is
+// charged before it builds the result, so the meter refuses it before the
+// bytes exist.
+func TestMeterChargesAGrowingFilterBeforeItBuildsTheValue(t *testing.T) {
+	for name, tc := range map[string]struct {
+		tpl    string
+		charge int
+	}{
+		// 5,000 runes joined by a 5,000-byte separator: 5,000 + 4,999 × 5,000
+		// bytes, after the 5,000 bytes ljust charged.
+		"join": {`{% with s="x"|ljust:5000 %}{{ s|join:s }}{% endwith %}`, 5000 + 25000000},
+		// Ten verbs, each naming the one argument again and padding it to a
+		// width of 1,000,000.
+		"stringformat": {`{{ 1|stringformat:"` + strings.Repeat("%1000000[1]d", 10) + `" }}`, 10 * (1 + 1000000)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			meter := &recordingMeter{maxValueBytes: 20000}
+			var err error
+			allocated := allocatedBy(func() {
+				_, err = execMetered(t, tc.tpl, nil, meter)
+			})
+			if err == nil || !strings.Contains(err.Error(), errStop.Error()) {
+				t.Fatalf("want the meter's stop, got %v", err)
+			}
+			if meter.values != tc.charge {
+				t.Fatalf("charged %d, want %d", meter.values, tc.charge)
+			}
+			if allocated > 4<<20 {
+				t.Fatalf("allocated %d bytes before the meter refused the value", allocated)
+			}
+		})
+	}
+}
+
+func TestMeterChargesAGrowingFilterAboutWhatItBuilds(t *testing.T) {
+	for tpl, want := range map[string]string{
+		`{{ items|join:"--" }}`:        "ab--c",
+		`{{ "héllo"|join:"," }}`:       "h,é,l,l,o",
+		`{{ 5|stringformat:"%03d!" }}`: "005!",
+	} {
+		meter := &recordingMeter{}
+		out, err := execMetered(t, tpl, pongo2.Context{"items": []string{"ab", "c"}}, meter)
+		if err != nil || out != want {
+			t.Fatalf("%s: got %q, %v", tpl, out, err)
+		}
+		if meter.values < len(want) || meter.values > 2*len(want) {
+			t.Fatalf("%s: charged %d for %d bytes", tpl, meter.values, len(want))
+		}
 	}
 }
