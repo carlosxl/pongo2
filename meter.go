@@ -12,6 +12,15 @@ import (
 //
 // A Meter's methods return an error to stop the execution; the execution
 // fails with that error as its OrigError.
+//
+// The meter does not cover everything a template can do. The templates
+// extends and import name run under it, but include and ssi run theirs
+// outside it: their loops, values and calls are not charged, only what they
+// write to the output, and include builds all of it before writing. Filters
+// and tags registered by the caller, and methods invoked implicitly while a
+// value is printed (String, Error), do not reach CheckCall; such a filter is
+// charged only for the value it returns. Callers running untrusted templates
+// should BanTag include and ssi and restrict filters with BanFilter.
 type Meter interface {
 	// ChargeIteration is called before each iteration of a for loop.
 	ChargeIteration() error
