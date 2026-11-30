@@ -11,7 +11,7 @@ import (
 // it may call. An execution without a meter behaves exactly as before.
 //
 // A Meter's methods return an error to stop the execution; the execution
-// fails with that error as its OrigError.
+// fails with a *Error that wraps it, so errors.Is and errors.As find it.
 //
 // The meter does not cover everything a template can do. The templates
 // extends and import name run under it, but include and ssi run theirs

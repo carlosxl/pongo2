@@ -58,6 +58,12 @@ func (e *Error) Error() string {
 	return s
 }
 
+// Unwrap returns the error e wraps, so errors.Is and errors.As see through
+// it, for instance to the error a Meter stopped the execution with.
+func (e *Error) Unwrap() error {
+	return e.OrigError
+}
+
 // RawLine returns the affected line from the original template, if available.
 func (e *Error) RawLine() (line string, available bool, outErr error) {
 	if e.Line <= 0 || e.Filename == "<string>" {

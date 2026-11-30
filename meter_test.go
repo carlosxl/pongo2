@@ -328,3 +328,49 @@ func TestMeterCoversTheTemplatesExtendsAndImportName(t *testing.T) {
 		})
 	}
 }
+
+// A refusal on the variable path (a call the meter refuses, or the value a
+// call returned) stays the meter's own error, so the caller can tell a
+// budget it set from any other failure.
+func TestMeterRefusalOnTheVariablePathIsTheMetersError(t *testing.T) {
+	ctx := pongo2.Context{
+		"top":  func() string { return "x" },
+		"echo": func(s string) string { return s },
+		"big":  func() string { return strings.Repeat("x", 10000) },
+	}
+	for name, tc := range map[string]struct {
+		tpl   string
+		meter *recordingMeter
+		msg   string
+	}{
+		"CheckCall": {
+			`{{ top() }}`,
+			&recordingMeter{refuse: func(string, bool) bool { return true }},
+			"[Error (where: execution) in <string> | Line 1 Col 4 near 'top'] meter: stop",
+		},
+		"ChargeValue": {
+			`{{ big() }}`,
+			&recordingMeter{maxValueBytes: 100},
+			"[Error (where: execution) in <string> | Line 1 Col 4 near 'big'] meter: stop",
+		},
+		"in an argument": {
+			`{{ echo(big()) }}`,
+			&recordingMeter{maxValueBytes: 100},
+			"[Error (where: execution) in <string> | Line 1 Col 4 near 'echo'] [Error (where: execution) in <string> | Line 1 Col 9 near 'big'] meter: stop",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := execMetered(t, tc.tpl, ctx, tc.meter)
+			if !errors.Is(err, errStop) {
+				t.Fatalf("want an error that is the meter's stop, got %v", err)
+			}
+			var perr *pongo2.Error
+			if !errors.As(err, &perr) || !errors.Is(perr.OrigError, errStop) {
+				t.Fatalf("want the meter's stop as the OrigError, got %v", err)
+			}
+			if err.Error() != tc.msg {
+				t.Fatalf("message:\n got %s\nwant %s", err.Error(), tc.msg)
+			}
+		})
+	}
+}
