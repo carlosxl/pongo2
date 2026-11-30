@@ -298,3 +298,33 @@ func TestMeterStopsOutputInsideAMacroOrBlockSuper(t *testing.T) {
 		})
 	}
 }
+
+// The templates extends and import name run in the execution's own context,
+// so their loops are charged like the rest (the Meter godoc states it; include
+// and ssi are the ones outside the meter).
+func TestMeterCoversTheTemplatesExtendsAndImportName(t *testing.T) {
+	loop := `{% for i in items %}.{% endfor %}`
+	set := pongo2.NewSet("meter", pongo2.NewFSLoader(fstest.MapFS{
+		"base.html":    {Data: []byte(`{% block b %}{% endblock %}` + loop)},
+		"extends.html": {Data: []byte(`{% extends "base.html" %}{% block b %}{% endblock %}`)},
+		"lib.html":     {Data: []byte(`{% macro m() export %}` + loop + `{% endmacro %}`)},
+		"imports.html": {Data: []byte(`{% import "lib.html" m %}{{ m() }}`)},
+	}))
+	for _, name := range []string{"extends.html", "imports.html"} {
+		t.Run(name, func(t *testing.T) {
+			template, err := set.FromFile(name)
+			if err != nil {
+				t.Fatalf("parse: %v", err)
+			}
+			meter := &recordingMeter{maxIterations: 2}
+			var out strings.Builder
+			err = template.ExecuteWriterUnbufferedMetered(pongo2.Context{"items": make([]int, 1000)}, &out, meter)
+			if err == nil || !strings.Contains(err.Error(), errStop.Error()) {
+				t.Fatalf("want the meter's stop, got %v", err)
+			}
+			if meter.iterations != 3 {
+				t.Fatalf("iterations charged: %d", meter.iterations)
+			}
+		})
+	}
+}
